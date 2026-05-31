@@ -103,7 +103,7 @@ def _font(size: int, weight: str = "normal") -> "ctk.CTkFont":
 
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 
-# 날짜 헤더 관련 정규식 패턴 (참조 코드에서 가져옴)
+# 날짜 헤더 관련 정규식 패턴
 EXISTING_PREFIX_PATTERN = re.compile(r'^\d{6}[\s_\-]')
 LONG_DATE_PREFIX_PATTERN = re.compile(r'^(\d{8})([\s_\-]*)(.*)')
 PERIOD_DATE_PREFIX_PATTERN = re.compile(r'^(\d{4})([.\-_])(\d{2})\2(\d{2})([\s_\-]*)(.*)')
@@ -114,10 +114,18 @@ EMPHASIS_PREFIX_PATTERN = re.compile(r'^([★☆]+)\s*(.*)', re.DOTALL)
 ALLOWED_EXTENSIONS = {'.pdf', '.hwp', '.hwpx', '.hwpm', '.doc', '.docx',
                       '.ppt', '.pptx', '.xls', '.xlsx', '.txt', '.zip'}
 
+# PDF 변환 가능한 한글 확장자
+HWP_EXTENSIONS = ('.hwp', '.hwpx')
+
+# 기본 한컴 PDF 프린터 이름
+DEFAULT_HANCOM_PDF_PRINTER = "Hancom PDF"
+
+# 로그 텍스트박스 최대 라인 수
+MAX_LOG_LINES = 1000
+
 # 재시도 설정
 MAX_FILE_RENAME_RETRIES = 10
 MAX_HWP_INIT_RETRIES = 5
-MAX_HWP_CHECK_RETRIES = 3
 MAX_PDF_WAIT_RETRIES = 10
 MAX_HWPX_WAIT_RETRIES = 10
 
@@ -157,6 +165,37 @@ def parse_dnd_files(drop_text: str) -> list:
     return filepaths
 
 
+def wait_for_stable_file(path: str, max_retries: int) -> bool:
+    """파일이 생성되고 크기가 안정화될 때까지 폴링. 안정화 확인 시 True (미생성/불안정이면 False)."""
+    for _ in range(max_retries):
+        if os.path.exists(path):
+            try:
+                size = os.path.getsize(path)
+                time.sleep(FILE_SIZE_CHECK_WAIT)
+                if size == os.path.getsize(path):
+                    return True
+            except OSError:
+                pass
+        time.sleep(FILE_ACCESS_WAIT)
+    return False
+
+
+def scan_files_by_extensions(folder_path: str, extensions) -> list:
+    """폴더 내 파일 중 지정 확장자에 해당하는 경로 목록 반환 (확장자 대소문자 무시)"""
+    exts = {ext.lower() for ext in extensions}
+    target_files = []
+    try:
+        with os.scandir(folder_path) as entries:
+            for entry in entries:
+                if not entry.is_file():
+                    continue
+                if os.path.splitext(entry.name)[1].lower() in exts:
+                    target_files.append(entry.path)
+    except OSError:
+        pass
+    return target_files
+
+
 class ConfigManager:
     """설정 파일 관리 클래스"""
     
@@ -165,7 +204,7 @@ class ConfigManager:
         "extensions": [".hwp", ".hwpx", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"],
         "pdf_output_folder": "",  # 빈 문자열이면 원본 파일과 같은 폴더에 저장
         "hwpx_converter_path": r"C:\Program Files (x86)\Hnc\HwpxConverter\HwpxConverter.exe",
-        "hancom_pdf_printer": "Hancom PDF",  # 한컴 PDF 프린터 이름 (설정에서 변경 가능)
+        "hancom_pdf_printer": DEFAULT_HANCOM_PDF_PRINTER,  # 한컴 PDF 프린터 이름 (설정에서 변경 가능)
         "save_logs": False,
         "log_file_path": "monitor_log.txt",
         "window_geometry": "800x600",
@@ -219,7 +258,7 @@ class ConfigManager:
 
 
 class DateHeaderProcessor:
-    """날짜 헤더 처리 클래스 (참조 코드 기반)"""
+    """날짜 헤더 처리 클래스"""
     
     @staticmethod
     def _rename_with_retry(old_filepath: str, new_filepath: str) -> Tuple[Optional[str], Optional[str]]:
@@ -297,9 +336,8 @@ class DateHeaderProcessor:
     @staticmethod
     def get_preferred_date(filepath: str) -> str:
         """파일의 생성/수정 시간 중 최신값을 YYMMDD 형식으로 반환"""
-        created = os.path.getctime(filepath)
-        modified = os.path.getmtime(filepath)
-        best_time = max(created, modified)
+        st = os.stat(filepath)
+        best_time = max(st.st_ctime, st.st_mtime)
         return datetime.fromtimestamp(best_time).strftime("%y%m%d")
     
     @staticmethod
@@ -384,28 +422,16 @@ class HWPXConverter:
             # 변환 실행
             result = subprocess.run([converter_path, filepath], capture_output=True, text=True, timeout=60)
             
-            # 변환 성공 여부 확인 (파일이 생성될 때까지 대기)
-            retry_count = 0
-            while retry_count < MAX_HWPX_WAIT_RETRIES:
-                if os.path.exists(hwpx_path):
-                    # 파일이 완전히 생성되었는지 확인
-                    try:
-                        file_size = os.path.getsize(hwpx_path)
-                        time.sleep(FILE_SIZE_CHECK_WAIT)
-                        if file_size == os.path.getsize(hwpx_path):
-                            # 변환 성공 시 원본 삭제
-                            try:
-                                os.remove(filepath)
-                                return True, f"{filename} → {name_wo_ext}.hwpx"
-                            except (OSError, PermissionError) as e:
-                                return False, f"원본 파일 삭제 실패 ({filepath}): {str(e)}"
-                    except (OSError, IOError) as e:
-                        pass
-                
-                time.sleep(FILE_ACCESS_WAIT)
-                retry_count += 1
+            # 변환 결과 파일이 생성되고 크기가 안정화될 때까지 대기
+            if wait_for_stable_file(hwpx_path, MAX_HWPX_WAIT_RETRIES):
+                # 변환 성공 시 원본 삭제
+                try:
+                    os.remove(filepath)
+                    return True, f"{filename} → {name_wo_ext}.hwpx"
+                except (OSError, PermissionError) as e:
+                    return False, f"원본 파일 삭제 실패 ({filepath}): {str(e)}"
 
-            # 루프 종료: 최대 재시도 초과 → 변환 실패
+            # 최대 재시도 초과 → 변환 실패
             return False, f"변환 실패: HWPX 파일이 생성되지 않았습니다 ({hwpx_path})"
                 
         except subprocess.TimeoutExpired:
@@ -431,7 +457,15 @@ class PDFConverterQueue:
         self.lock = threading.Lock()  # 동시 접근 방지
         self.com_initialized = False
         self.hwp_available = False
-    
+
+    def _log(self, message: str, level: str = "info") -> None:
+        if self.log_callback:
+            self.log_callback(message, level)
+
+    def _stat(self, result: str) -> None:
+        if self.stats_callback:
+            self.stats_callback(result)
+
     def add_task(self, filepath: str, output_dir: Optional[str], filename: str) -> None:
         """PDF 변환 작업을 큐에 추가
         
@@ -472,8 +506,7 @@ class PDFConverterQueue:
                 if error_code in ALREADY_INITIALIZED_CODES:
                     return True
                 # 기타 COM 오류: 실제 초기화 실패
-                if self.log_callback:
-                    self.log_callback(f"COM 초기화 실패 (code={error_code}): {e}", "warning")
+                self._log(f"COM 초기화 실패 (code={error_code}): {e}", "warning")
                 return False
             except Exception:
                 # COM 관련이 아닌 예외: 실패로 처리
@@ -500,8 +533,7 @@ class PDFConverterQueue:
                 time.sleep(FILE_ACCESS_WAIT)
                 return True
             except Exception as e:
-                if self.log_callback:
-                    self.log_callback(f"한컴오피스 확인 실패: {str(e)}", "warning")
+                self._log(f"한컴오피스 확인 실패: {str(e)}", "warning")
                 return False
         except ImportError:
             return False
@@ -512,7 +544,7 @@ class PDFConverterQueue:
             try:
                 import pythoncom
                 pythoncom.CoUninitialize()
-            except:
+            except Exception:
                 pass
     
     def _process_queue(self):
@@ -528,43 +560,34 @@ class PDFConverterQueue:
                 try:
                     # 큐에서 작업 가져오기 (타임아웃 없이 대기)
                     filepath, output_dir, filename = self.queue.get(timeout=QUEUE_GET_TIMEOUT)
-                    
-                    if self.log_callback:
-                        self.log_callback(f"PDF 변환 시작: {filename}", "info")
-                    
+
+                    self._log(f"PDF 변환 시작: {filename}", "info")
+
                     # 한컴오피스 사용 가능 여부 확인
                     if not self.hwp_available:
-                        if self.log_callback:
-                            self.log_callback(f"PDF 변환 실패 ({filename}): 한컴오피스가 설치되지 않았거나 COM 접근이 불가능합니다", "error")
-                        if self.stats_callback:
-                            self.stats_callback("failed")
+                        self._log(f"PDF 변환 실패 ({filename}): 한컴오피스가 설치되지 않았거나 COM 접근이 불가능합니다", "error")
+                        self._stat("failed")
                         self.queue.task_done()
                         continue
-                    
+
                     # PDF 변환 실행 (순차 처리 보장, 설정에서 프린터 이름 조회)
-                    printer_name = self.config.get("hancom_pdf_printer", "Hancom PDF") if self.config else "Hancom PDF"
-                    success, result = PDFConverter.convert_hwp_to_pdf(filepath, output_dir, skip_check=True, printer_name=printer_name)
-                    
+                    printer_name = self.config.get("hancom_pdf_printer", DEFAULT_HANCOM_PDF_PRINTER) if self.config else DEFAULT_HANCOM_PDF_PRINTER
+                    success, result = PDFConverter.convert_hwp_to_pdf(filepath, output_dir, printer_name=printer_name)
+
                     # 변환 후 추가 대기 (한컴오피스 완전 종료 보장)
                     time.sleep(PDF_CONVERSION_WAIT)
-                    
+
                     if success:
-                        if self.log_callback:
-                            output_location = output_dir if output_dir else "원본 폴더"
-                            self.log_callback(f"PDF 변환 완료: {result} ({output_location})", "success")
-                        # 통계 업데이트
-                        if self.stats_callback:
-                            self.stats_callback("success")
+                        output_location = output_dir if output_dir else "원본 폴더"
+                        self._log(f"PDF 변환 완료: {result} ({output_location})", "success")
+                        self._stat("success")
                     else:
-                        if self.log_callback:
-                            self.log_callback(f"PDF 변환 실패 ({filename}): {result}", "error")
-                        # 통계 업데이트
-                        if self.stats_callback:
-                            self.stats_callback("failed")
-                    
+                        self._log(f"PDF 변환 실패 ({filename}): {result}", "error")
+                        self._stat("failed")
+
                     # 작업 완료 표시
                     self.queue.task_done()
-                    
+
                 except queue.Empty:
                     # 큐가 비어있으면 잠시 대기 후 다시 확인
                     time.sleep(QUEUE_EMPTY_WAIT)
@@ -575,13 +598,11 @@ class PDFConverterQueue:
                             break
                     # 큐에 새 작업이 추가된 경우 계속 처리
                 except Exception as e:
-                    if self.log_callback:
-                        self.log_callback(f"PDF 변환 큐 처리 오류: {str(e)}", "error")
-                    if self.stats_callback:
-                        self.stats_callback("failed")
+                    self._log(f"PDF 변환 큐 처리 오류: {str(e)}", "error")
+                    self._stat("failed")
                     try:
                         self.queue.task_done()
-                    except:
+                    except Exception:
                         pass
         finally:
             # 스레드 종료 시 COM 정리
@@ -589,33 +610,14 @@ class PDFConverterQueue:
 
 
 class PDFConverter:
-    """PDF 변환 클래스 (참조 코드 기반)"""
+    """PDF 변환 클래스"""
     
     @staticmethod
-    def convert_hwp_to_pdf(filepath: str, output_dir: Optional[str] = None, skip_check: bool = False, printer_name: str = "Hancom PDF") -> Tuple[bool, Optional[str]]:
-        """HWP/HWPX 파일을 PDF로 변환"""
+    def convert_hwp_to_pdf(filepath: str, output_dir: Optional[str] = None, printer_name: str = DEFAULT_HANCOM_PDF_PRINTER) -> Tuple[bool, Optional[str]]:
+        """HWP/HWPX 파일을 PDF로 변환 (한컴오피스 가용성은 호출 측 큐에서 사전 확인)"""
         if not PYHWPX_AVAILABLE or pyhwpx is None:
             return False, "pyhwpx 라이브러리가 설치되지 않았습니다"
-        
-        # 한컴오피스 설치 확인 (skip_check가 False일 때만 수행)
-        if not skip_check:
-            try:
-                import win32com.client
-                check_retry_count = 0
-                while check_retry_count < MAX_HWP_CHECK_RETRIES:
-                    try:
-                        test_hwp = win32com.client.Dispatch("HWPFrame.HwpObject")
-                        test_hwp.Quit()
-                        time.sleep(0.2)  # 종료 대기
-                        break
-                    except Exception as e:
-                        check_retry_count += 1
-                        if check_retry_count >= MAX_HWP_CHECK_RETRIES:
-                            return False, f"한컴오피스가 설치되지 않았거나 COM 접근이 불가능합니다: {str(e)}"
-                        time.sleep(HWP_QUIT_WAIT)  # 재시도 전 대기
-            except ImportError:
-                return False, "win32com.client를 import할 수 없습니다"
-        
+
         if output_dir is None:
             output_dir = os.path.dirname(filepath)
         else:
@@ -664,28 +666,13 @@ class PDFConverter:
             # 변환 실행
             action.Execute(pset)
             
-            # 결과 파일 존재 확인 (재시도 로직)
-            retry_count = 0
-            while retry_count < MAX_PDF_WAIT_RETRIES:
-                if os.path.exists(output_path):
-                    # 파일이 완전히 생성되었는지 확인 (파일 크기가 안정화될 때까지 대기)
-                    try:
-                        file_size = os.path.getsize(output_path)
-                        time.sleep(FILE_SIZE_CHECK_WAIT)  # 짧은 대기
-                        if file_size == os.path.getsize(output_path):
-                            # 파일 크기가 변하지 않으면 완전히 생성된 것으로 간주
-                            return True, output_filename
-                    except (OSError, IOError):
-                        pass
-                
-                time.sleep(0.2)
-                retry_count += 1
-            
-            # 재시도 후에도 파일이 없으면 실패
+            # 결과 파일이 생성되고 크기가 안정화될 때까지 대기
+            if wait_for_stable_file(output_path, MAX_PDF_WAIT_RETRIES):
+                return True, output_filename
+            # 안정화되지 않았어도 파일이 존재하면 성공으로 간주 (느린 디스크 대응)
             if os.path.exists(output_path):
                 return True, output_filename
-            else:
-                return False, "PDF 파일이 생성되지 않았습니다"
+            return False, "PDF 파일이 생성되지 않았습니다"
                 
         except Exception as e:
             return False, str(e)
@@ -693,12 +680,11 @@ class PDFConverter:
             if hwp:
                 try:
                     hwp.Quit()
-                    # 한컴오피스가 완전히 종료될 때까지 대기 (중요!)
-                    time.sleep(HWP_QUIT_WAIT)
-                except Exception as e:
-                    # 종료 중 오류는 무시하되, 다음 변환을 위해 대기
-                    time.sleep(HWP_QUIT_WAIT)
+                except Exception:
+                    # 종료 중 오류는 무시
                     pass
+                # 한컴오피스가 완전히 종료될 때까지 대기 (중요!)
+                time.sleep(HWP_QUIT_WAIT)
                 # 주의: COM 정리는 _process_queue 스레드 종료 시 수행됨 (중복 정리 불필요)
 
 
@@ -759,6 +745,12 @@ class FileMonitorHandler(FileSystemEventHandler):
         with self._files_lock:
             self.processing_files.discard(filepath)
 
+    def mark_processed(self, filepath: str):
+        """처리 완료 목록에 추가하고 일정 시간 후 제거 예약 (스레드 안전, 재감지 방지)"""
+        with self._files_lock:
+            self.processed_files.add(filepath)
+        threading.Timer(PROCESSED_FILE_TIMEOUT, lambda: self._discard_processed(filepath)).start()
+
     def _wait_for_file_ready(self, filepath: str, max_wait_seconds: float = FILE_READY_TIMEOUT) -> bool:
         """파일이 완전히 생성되고 안정화될 때까지 대기"""
         start_time = time.time()
@@ -808,8 +800,6 @@ class FileMonitorHandler(FileSystemEventHandler):
         if not self._wait_for_file_ready(filepath):
             return
 
-        ext = os.path.splitext(filepath)[1].lower()
-
         # 원자적 check-then-add로 중복 처리 방지 (스레드 안전)
         with self._files_lock:
             if filepath in self.processing_files:
@@ -821,12 +811,9 @@ class FileMonitorHandler(FileSystemEventHandler):
             def callback_wrapper():
                 try:
                     # 콜백 실행
-                    self.callback(filepath, ext)
+                    self.callback(filepath)
                     # 처리 완료된 파일로 표시 (재감지 방지)
-                    with self._files_lock:
-                        self.processed_files.add(filepath)
-                    # 일정 시간 후 처리 완료 목록에서 제거 (파일명 변경 후 재감지 방지 시간)
-                    threading.Timer(PROCESSED_FILE_TIMEOUT, lambda: self._discard_processed(filepath)).start()
+                    self.mark_processed(filepath)
                 finally:
                     # 처리 중 목록에서 제거
                     with self._files_lock:
@@ -863,6 +850,7 @@ class FileMonitor:
         self.config = config
         self.log_callback = log_callback
         self.observer: Optional[Observer] = None
+        self.event_handler: Optional[FileMonitorHandler] = None
         self.is_monitoring = False
         self.stats = {"success": 0, "failed": 0}
         # PDF 변환 큐 초기화 (순차 처리)
@@ -871,7 +859,11 @@ class FileMonitor:
             stats_callback=self._update_stats,
             config=config
         )
-    
+
+    def _log(self, message: str, level: str = "info") -> None:
+        if self.log_callback:
+            self.log_callback(message, level)
+
     def _update_stats(self, result: str):
         """통계 업데이트 (PDF 변환 큐에서 호출)"""
         if result == "success":
@@ -892,30 +884,27 @@ class FileMonitor:
             self.stop_monitoring()
         
         if not os.path.exists(folder_path):
-            if self.log_callback:
-                self.log_callback(f"오류: 폴더를 찾을 수 없습니다: {folder_path}", "error")
+            self._log(f"오류: 폴더를 찾을 수 없습니다: {folder_path}", "error")
             return False
-        
+
         try:
             self.event_handler = FileMonitorHandler(
-                callback=self.process_file,
+                callback=lambda fp: self.process_file(fp, auto_pdf=True),
                 extensions=self.config.get("extensions", [])
             )
-            
+
             self.observer = Observer()
             self.observer.schedule(self.event_handler, folder_path, recursive=False)
             self.observer.start()
             self.is_monitoring = True
-            
-            if self.log_callback:
-                self.log_callback(f"모니터링 시작: {folder_path}", "info")
-            
+
+            self._log(f"모니터링 시작: {folder_path}", "info")
+
             return True
         except Exception as e:
-            if self.log_callback:
-                self.log_callback(f"모니터링 시작 실패: {str(e)}", "error")
+            self._log(f"모니터링 시작 실패: {str(e)}", "error")
             return False
-    
+
     def stop_monitoring(self):
         """모니터링 중지"""
         if self.observer:
@@ -923,120 +912,110 @@ class FileMonitor:
             self.observer.join()
             self.observer = None
         self.is_monitoring = False
-        if self.log_callback:
-            self.log_callback("모니터링 중지", "info")
+        self._log("모니터링 중지", "info")
     
     def process_existing_files(self, folder_path: str):
         """기존 파일들을 1회 처리 (모니터링 없이)"""
         if not os.path.exists(folder_path):
-            if self.log_callback:
-                self.log_callback(f"오류: 폴더를 찾을 수 없습니다: {folder_path}", "error")
+            self._log(f"오류: 폴더를 찾을 수 없습니다: {folder_path}", "error")
             return
-        
-        extensions = self.config.get("extensions", [])
-        extensions_lower = [ext.lower() for ext in extensions]
-        
-        if self.log_callback:
-            self.log_callback(f"기존 파일 처리 시작: {folder_path}", "info")
-        
-        # 폴더의 모든 파일 스캔
+
+        self._log(f"기존 파일 처리 시작: {folder_path}", "info")
+
         try:
-            files = os.listdir(folder_path)
-            target_files = []
-            
-            for filename in files:
-                filepath = os.path.join(folder_path, filename)
-                if not os.path.isfile(filepath):
-                    continue
-                
-                ext = os.path.splitext(filename)[1].lower()
-                if ext in extensions_lower:
-                    target_files.append(filepath)
-            
+            target_files = scan_files_by_extensions(folder_path, self.config.get("extensions", []))
+
             if not target_files:
-                if self.log_callback:
-                    self.log_callback("처리할 파일이 없습니다.", "info")
+                self._log("처리할 파일이 없습니다.", "info")
                 return
-            
-            if self.log_callback:
-                self.log_callback(f"총 {len(target_files)}개 파일 처리 시작", "info")
-            
-            # 각 파일 처리
+
+            self._log(f"총 {len(target_files)}개 파일 처리 시작", "info")
+
             for filepath in target_files:
-                ext = os.path.splitext(filepath)[1].lower()
-                self.process_file(filepath, ext)
-            
-            if self.log_callback:
-                self.log_callback(f"기존 파일 처리 완료: {len(target_files)}개 파일", "success")
-                
+                self.process_file(filepath)
+
+            self._log(f"기존 파일 처리 완료: {len(target_files)}개 파일", "success")
+
         except Exception as e:
-            if self.log_callback:
-                self.log_callback(f"기존 파일 처리 오류: {str(e)}", "error")
+            self._log(f"기존 파일 처리 오류: {str(e)}", "error")
     
-    def process_file(self, filepath: str, ext: str):
-        """파일 처리 (날짜 헤더 추가 + HWP→HWPX 변환)"""
+    def _enqueue_pdf(self, filepath: str):
+        """파일을 PDF 변환 큐에 추가 (출력 폴더 설정 반영)"""
+        output_dir = self.config.get("pdf_output_folder", "").strip() or None
         filename = os.path.basename(filepath)
-        
+        self._log(f"PDF 자동 변환 예약: {filename}", "info")
+        self.pdf_queue.add_task(filepath, output_dir, filename)
+
+    def process_file(self, filepath: str, auto_pdf: bool = False):
+        """파일 처리 (날짜 헤더 추가 + HWP→HWPX 변환).
+
+        auto_pdf=True (모니터링 경로)이고 auto_convert_pdf 설정이 켜져 있으면
+        HWP/HWPX 결과를 PDF 변환 큐에 추가한다. '1회 실행'은 auto_pdf=False.
+        """
+        filename = os.path.basename(filepath)
+        ext = os.path.splitext(filepath)[1].lower()
+
         # 이미 날짜 접두사가 있는 파일은 처리하지 않음 (재감지 방지)
         if EXISTING_PREFIX_PATTERN.match(filename):
             return
-        
-        if self.log_callback:
-            self.log_callback(f"파일 감지: {filename}", "info")
-        
+
+        self._log(f"파일 감지: {filename}", "info")
+
         # 날짜 헤더 추가
         try:
             new_filename, error = DateHeaderProcessor.rename_file_with_date(filepath)
             if error:
                 # "이미 날짜 접두사가 있습니다" 오류는 조용히 무시 (재감지 방지)
                 if "이미 날짜 접두사가 있습니다" not in error:
-                    if self.log_callback:
-                        self.log_callback(f"날짜 헤더 추가 실패 ({filename}): {error}", "warning")
+                    self._log(f"날짜 헤더 추가 실패 ({filename}): {error}", "warning")
             elif new_filename:
-                if self.log_callback:
-                    self.log_callback(f"날짜 헤더 추가 완료: {filename} → {new_filename}", "success")
+                self._log(f"날짜 헤더 추가 완료: {filename} → {new_filename}", "success")
                 # 파일명이 변경되었으므로 경로 업데이트
                 new_filepath = os.path.join(os.path.dirname(filepath), new_filename)
                 # 변경된 파일 경로를 처리 완료 목록에 추가하여 재감지 방지
-                if hasattr(self, 'event_handler') and self.event_handler:
-                    self.event_handler.processed_files.add(new_filepath)
-                    # 일정 시간 후 처리 완료 목록에서 제거
-                    threading.Timer(PROCESSED_FILE_TIMEOUT, lambda: self.event_handler.processed_files.discard(new_filepath)).start()
+                if self.event_handler:
+                    self.event_handler.mark_processed(new_filepath)
                 filepath = new_filepath
                 filename = new_filename
                 self.stats["success"] += 1
         except Exception as e:
-            if self.log_callback:
-                self.log_callback(f"날짜 헤더 추가 오류 ({filename}): {str(e)}", "error")
+            self._log(f"날짜 헤더 추가 오류 ({filename}): {str(e)}", "error")
             self.stats["failed"] += 1
-        
+
         # HWP → HWPX 변환
-        if ext.lower() == '.hwp':
+        pdf_source: Optional[str] = None
+        if ext == '.hwp':
             try:
-                if self.log_callback:
-                    self.log_callback(f"HWPX 변환 시작: {filename}", "info")
-                
+                self._log(f"HWPX 변환 시작: {filename}", "info")
+
                 converter_path = self.config.get("hwpx_converter_path", "")
                 if not converter_path:
-                    if self.log_callback:
-                        self.log_callback(f"HWPX 변환 실패 ({filename}): 변환기 경로가 설정되지 않았습니다", "error")
+                    self._log(f"HWPX 변환 실패 ({filename}): 변환기 경로가 설정되지 않았습니다", "error")
                     self.stats["failed"] += 1
                     return
-                
+
                 success, result = HWPXConverter.convert_hwp_to_hwpx(filepath, converter_path, self.log_callback)
-                
+
                 if success:
-                    if self.log_callback:
-                        self.log_callback(f"HWPX 변환 완료: {result}", "success")
+                    self._log(f"HWPX 변환 완료: {result}", "success")
                     self.stats["success"] += 1
+                    # 변환 결과 .hwpx 를 PDF 변환 대상으로 (재감지 방지 표시)
+                    pdf_source = os.path.join(os.path.dirname(filepath),
+                                              os.path.splitext(filename)[0] + ".hwpx")
+                    if self.event_handler:
+                        self.event_handler.mark_processed(pdf_source)
                 else:
-                    if self.log_callback:
-                        self.log_callback(f"HWPX 변환 실패 ({filename}): {result}", "error")
+                    self._log(f"HWPX 변환 실패 ({filename}): {result}", "error")
                     self.stats["failed"] += 1
             except Exception as e:
-                if self.log_callback:
-                    self.log_callback(f"HWPX 변환 오류 ({filename}): {str(e)}", "error")
+                self._log(f"HWPX 변환 오류 ({filename}): {str(e)}", "error")
                 self.stats["failed"] += 1
+        elif ext == '.hwpx':
+            pdf_source = filepath
+
+        # 자동 PDF 변환 (모니터링 경로 + 설정 활성 시, HWP/HWPX 대상만)
+        if pdf_source and auto_pdf and self.config.get("auto_convert_pdf", True):
+            self._enqueue_pdf(pdf_source)
 
 
 class LogQueue:
@@ -1101,6 +1080,9 @@ class MonitorApp(DnDCTk):
 
         # 설정
         self.config_manager = ConfigManager()
+        # 디버그 모드 설정 적용 (config 로드 후)
+        if self.config_manager.get("debug_mode", False):
+            logger.setLevel(logging.DEBUG)
         ctk.set_appearance_mode(self.config_manager.get("theme", "dark"))
         ctk.set_default_color_theme("blue")
         
@@ -1110,6 +1092,7 @@ class MonitorApp(DnDCTk):
         self.tray_icon = None
         self.tray_thread = None
         self._log_timer_id = None  # update_logs 타이머 ID (종료 시 cancel 용)
+        self._last_stats = None  # stats_label 중복 갱신 방지용 캐시
 
         # UI 초기화
         self.setup_ui()
@@ -1332,31 +1315,6 @@ class MonitorApp(DnDCTk):
             logger.error("시스템 트레이 설정 오류: %s", e)
             self.tray_icon = None
     
-    def _find_tkdnd_paths(self) -> list:
-        """tkdnd 라이브러리 경로 후보 찾기"""
-        if not TKDND_AVAILABLE:
-            return []
-        
-        try:
-            import tkinterdnd2
-            base_dir = os.path.dirname(tkinterdnd2.__file__)
-            if not os.path.isdir(base_dir):
-                return []
-            
-            candidates = []
-            for name in os.listdir(base_dir):
-                if name.lower().startswith("tkdnd"):
-                    path = os.path.join(base_dir, name)
-                    if os.path.isdir(path):
-                        candidates.append(path)
-                        # 플랫폼별 경로 추가
-                        platform_dir = self._get_tkdnd_platform_dir(path)
-                        if platform_dir:
-                            candidates.append(platform_dir)
-            return candidates
-        except Exception:
-            return []
-    
     def _get_tkdnd_platform_dir(self, tkdnd_root: str) -> Optional[str]:
         """현재 플랫폼에 맞는 tkdnd 하위 경로 반환"""
         try:
@@ -1465,24 +1423,6 @@ class MonitorApp(DnDCTk):
             logger.error("_ensure_tkdnd_loaded 전체 오류: %s", e)
             return False
 
-    def _try_load_tkdnd_from_path(self, path: str) -> bool:
-        """특정 경로에서 tkdnd 패키지 로드 시도"""
-        try:
-            self.tk.call("lappend", "auto_path", path)
-            try:
-                self.tk.eval("package require tkdnd")
-                return True
-            except Exception:
-                pkg_index = os.path.join(path, "pkgIndex.tcl")
-                if os.path.exists(pkg_index):
-                    self.tk.eval(f"source {{{pkg_index}}}")
-                    self.tk.eval("package require tkdnd")
-                    return True
-        except Exception:
-            return False
-        
-        return False
-    
     def setup_drop_target(self):
         """드롭 영역 등록"""
         logger.debug("setup_drop_target 시작")
@@ -1561,7 +1501,7 @@ class MonitorApp(DnDCTk):
                 continue
             
             ext = os.path.splitext(path)[1].lower()
-            if ext not in ['.hwp', '.hwpx']:
+            if ext not in HWP_EXTENSIONS:
                 self.add_log(f"지원하지 않는 파일 형식: {os.path.basename(path)}", "warning")
                 skipped += 1
                 continue
@@ -1605,10 +1545,13 @@ class MonitorApp(DnDCTk):
             title="로그 저장"
         )
         if path:
-            content = self.log_textbox.get("1.0", "end")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-            self.add_log(f"로그 저장됨: {path}", "success")
+            try:
+                content = self.log_textbox.get("1.0", "end")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                self.add_log(f"로그 저장됨: {path}", "success")
+            except OSError as e:
+                self.add_log(f"로그 저장 실패: {str(e)}", "error")
 
     def show_window(self, icon=None, item=None):
         """창 표시"""
@@ -1641,8 +1584,6 @@ class MonitorApp(DnDCTk):
                     f.write(f"[{timestamp}] [{level.upper()}] {message}\n")
             except Exception as e:
                 logger.error("로그 파일 저장 오류: %s", e)
-    
-    MAX_LOG_LINES = 1000  # 로그 최대 라인 수
 
     def update_logs(self):
         """로그 업데이트 (주기적 호출)"""
@@ -1659,15 +1600,16 @@ class MonitorApp(DnDCTk):
             # 최대 라인 수 초과 시 상단 잘라내기
             if logs:
                 line_count = int(self.log_textbox.index('end-1c').split('.')[0])
-                if line_count > self.MAX_LOG_LINES:
-                    trim_to = line_count - self.MAX_LOG_LINES
+                if line_count > MAX_LOG_LINES:
+                    trim_to = line_count - MAX_LOG_LINES
                     self.log_textbox.delete('1.0', f'{trim_to + 1}.0')
 
-            # 통계 인라인 업데이트
+            # 통계 인라인 업데이트 (값이 바뀐 경우에만 위젯 갱신)
             if self.monitor:
-                s = self.monitor.stats['success']
-                f = self.monitor.stats['failed']
-                self.stats_label.configure(text=f"✅ {s}  ❌ {f}")
+                stats = (self.monitor.stats['success'], self.monitor.stats['failed'])
+                if stats != self._last_stats:
+                    self._last_stats = stats
+                    self.stats_label.configure(text=f"✅ {stats[0]}  ❌ {stats[1]}")
 
             # 다음 업데이트 예약 (ID 저장)
             self._log_timer_id = self.after(100, self.update_logs)
@@ -1683,6 +1625,7 @@ class MonitorApp(DnDCTk):
             self.status_label.configure(text="● 중지됨", text_color="gray")
             self.toggle_button.configure(text="시작")
             self.stats_label.configure(text="")
+            self._last_stats = None
             self.title("파일 모니터링 및 자동 처리")
             self.add_log("모니터링이 중지되었습니다.", "info")
         else:
@@ -1739,20 +1682,11 @@ class MonitorApp(DnDCTk):
         # 별도 스레드에서 실행 (UI 블로킹 방지)
         def run_pdf_conversion():
             try:
-                extensions = self.config_manager.get("extensions", [])
-                extensions_lower = [ext.lower() for ext in extensions]
-                
-                # HWP/HWPX 파일 찾기
-                hwp_files = []
-                for filename in os.listdir(folder_path):
-                    filepath = os.path.join(folder_path, filename)
-                    if not os.path.isfile(filepath):
-                        continue
-                    
-                    ext = os.path.splitext(filename)[1].lower()
-                    if ext in ['.hwp', '.hwpx'] and ext in extensions_lower:
-                        hwp_files.append(filepath)
-                
+                # 모니터링 확장자 중 HWP/HWPX에 해당하는 파일만 찾기
+                enabled_exts = {ext.lower() for ext in self.config_manager.get("extensions", [])}
+                target_exts = [ext for ext in HWP_EXTENSIONS if ext in enabled_exts]
+                hwp_files = scan_files_by_extensions(folder_path, target_exts)
+
                 if not hwp_files:
                     self.add_log("PDF 변환할 HWP/HWPX 파일이 없습니다.", "info")
                     return
@@ -1955,7 +1889,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
         self.printer_entry = ctk.CTkEntry(convert_scroll)
         self.printer_entry.pack(fill="x", padx=10, pady=(0, 10))
-        self.printer_entry.insert(0, config_manager.get("hancom_pdf_printer", "Hancom PDF"))
+        self.printer_entry.insert(0, config_manager.get("hancom_pdf_printer", DEFAULT_HANCOM_PDF_PRINTER))
 
         # HWPX 변환기 경로
         ctk.CTkLabel(
@@ -2101,7 +2035,7 @@ class SettingsWindow(ctk.CTkToplevel):
             "monitor_folder": folder_path,
             "extensions": [ext for ext, var in self.extension_vars.items() if var.get()],
             "pdf_output_folder": pdf_output_folder,
-            "hancom_pdf_printer": self.printer_entry.get().strip() or "Hancom PDF",
+            "hancom_pdf_printer": self.printer_entry.get().strip() or DEFAULT_HANCOM_PDF_PRINTER,
             "hwpx_converter_path": self.hwpx_entry.get().strip(),
             "save_logs": self.save_logs_var.get(),
             "log_file_path": self.log_path_entry.get().strip(),
