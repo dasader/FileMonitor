@@ -1,0 +1,617 @@
+<title>file-monitor 정리 보고서 — 3라운드</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: #FCFCFD;
+    --raised: #FFFFFF;
+    --sunken: #F2F3F7;
+    --ink: #14161D;
+    --ink-2: #4A4F5E;
+    --ink-3: #7B8095;
+    --rule: #E1E3EC;
+    --rule-hard: #C9CCDA;
+    --accent: #3D4BC4;
+    --accent-soft: #EBEDFB;
+    --fixed: #0B6E5F;
+    --fixed-soft: #E2F1EE;
+    --skip: #6A6F82;
+    --skip-soft: #EEEFF3;
+    --defer: #9A5A16;
+    --defer-soft: #F8EFE3;
+    --regress: #A93B38;
+    --regress-soft: #FAEAE9;
+
+    --f-display: "Nanum Myeongjo", "Batang", "Iowan Old Style", Baskerville, Georgia, serif;
+    --f-body: "Pretendard", -apple-system, BlinkMacSystemFont, "Malgun Gothic",
+              "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+    --f-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "D2Coding", Consolas, monospace;
+
+    --step-0: 0.9375rem;
+    --step-1: 1.0625rem;
+    --step-2: 1.375rem;
+    --step-3: 1.875rem;
+    --step-4: 2.625rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #101219;
+      --raised: #171A23;
+      --sunken: #1C1F2A;
+      --ink: #E6E8F0;
+      --ink-2: #A8ADBF;
+      --ink-3: #767C90;
+      --rule: #272B38;
+      --rule-hard: #363B4C;
+      --accent: #8D97F0;
+      --accent-soft: #1E2140;
+      --fixed: #56C4AC;
+      --fixed-soft: #122C29;
+      --skip: #8A90A4;
+      --skip-soft: #1E212B;
+      --defer: #D69B5C;
+      --defer-soft: #2C2317;
+      --regress: #E8807C;
+      --regress-soft: #2E1A1A;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #101219; --raised: #171A23; --sunken: #1C1F2A;
+    --ink: #E6E8F0; --ink-2: #A8ADBF; --ink-3: #767C90;
+    --rule: #272B38; --rule-hard: #363B4C;
+    --accent: #8D97F0; --accent-soft: #1E2140;
+    --fixed: #56C4AC; --fixed-soft: #122C29;
+    --skip: #8A90A4; --skip-soft: #1E212B;
+    --defer: #D69B5C; --defer-soft: #2C2317;
+    --regress: #E8807C; --regress-soft: #2E1A1A;
+  }
+  :root[data-theme="light"] {
+    --paper: #FCFCFD; --raised: #FFFFFF; --sunken: #F2F3F7;
+    --ink: #14161D; --ink-2: #4A4F5E; --ink-3: #7B8095;
+    --rule: #E1E3EC; --rule-hard: #C9CCDA;
+    --accent: #3D4BC4; --accent-soft: #EBEDFB;
+    --fixed: #0B6E5F; --fixed-soft: #E2F1EE;
+    --skip: #6A6F82; --skip-soft: #EEEFF3;
+    --defer: #9A5A16; --defer-soft: #F8EFE3;
+    --regress: #A93B38; --regress-soft: #FAEAE9;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-size: var(--step-0);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: clamp(2rem, 5vw, 4.5rem) clamp(1.1rem, 4vw, 2.5rem) 6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3.5rem;
+  }
+
+  /* ── 머리말 ── */
+  .masthead { display: flex; flex-direction: column; gap: 1rem; }
+  .eyebrow {
+    font-family: var(--f-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  h1 {
+    font-family: var(--f-display);
+    font-size: var(--step-4);
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  .dek {
+    color: var(--ink-2);
+    font-size: var(--step-1);
+    max-width: 46rem;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem;
+    font-family: var(--f-mono); font-size: 0.78rem; color: var(--ink-3);
+    border-top: 1px solid var(--rule); padding-top: 0.9rem;
+  }
+
+  /* ── 지표 ── */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+  }
+  .metric { background: var(--raised); padding: 1.1rem 1.15rem; display: flex; flex-direction: column; gap: 0.2rem; }
+  .metric dt { font-size: 0.75rem; color: var(--ink-3); letter-spacing: 0.02em; }
+  .metric dd {
+    font-family: var(--f-mono); font-size: var(--step-2); font-weight: 500;
+    font-variant-numeric: tabular-nums; line-height: 1.2;
+  }
+  .metric dd small { font-size: 0.8rem; color: var(--ink-3); font-weight: 400; }
+  .m-fixed dd { color: var(--fixed); }
+  .m-regress dd { color: var(--regress); }
+
+  h2 {
+    font-family: var(--f-display);
+    font-size: var(--step-3); font-weight: 400; letter-spacing: -0.01em;
+    padding-bottom: 0.5rem; border-bottom: 2px solid var(--ink);
+    text-wrap: balance;
+  }
+  h3 {
+    font-size: var(--step-1); font-weight: 600; letter-spacing: -0.005em;
+    display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap;
+  }
+  h3 .n { font-family: var(--f-mono); font-size: 0.78rem; color: var(--ink-3); font-weight: 400; }
+  section { display: flex; flex-direction: column; gap: 1.5rem; }
+  p { max-width: 46rem; text-wrap: pretty; }
+
+  /* ── 회귀 서사 ── */
+  .callout {
+    background: var(--regress-soft);
+    border-left: 3px solid var(--regress);
+    padding: 1.25rem 1.4rem;
+    display: flex; flex-direction: column; gap: 0.75rem;
+  }
+  .callout h3 { color: var(--regress); }
+  .chain { display: flex; flex-direction: column; gap: 0.55rem; margin: 0; }
+  .chain li {
+    display: grid; grid-template-columns: 4.5rem 1fr; gap: 0.9rem;
+    align-items: baseline; list-style: none;
+  }
+  .chain .tag {
+    font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--ink-3); text-align: right;
+  }
+
+  /* ── 항목 ── */
+  .rows { display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+  .row {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    gap: 0.35rem 1.1rem;
+    padding: 0.95rem 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .row > .badges { display: flex; flex-direction: column; gap: 0.3rem; align-items: flex-start; }
+  .row .what { display: flex; flex-direction: column; gap: 0.3rem; }
+  .row .loc {
+    font-family: var(--f-mono); font-size: 0.76rem; color: var(--ink-3);
+    word-break: break-all;
+  }
+  .row .desc { color: var(--ink); }
+  .row .fix { color: var(--ink-2); font-size: 0.875rem; }
+  .row .fix::before { content: "→ "; color: var(--ink-3); }
+
+  .badge {
+    font-family: var(--f-mono); font-size: 0.67rem; letter-spacing: 0.07em;
+    text-transform: uppercase; padding: 0.15rem 0.4rem; white-space: nowrap;
+    border: 1px solid currentColor;
+  }
+  .b-fixed { color: var(--fixed); background: var(--fixed-soft); }
+  .b-skip { color: var(--skip); background: var(--skip-soft); }
+  .b-defer { color: var(--defer); background: var(--defer-soft); }
+  .b-regress { color: var(--regress); background: var(--regress-soft); }
+  .b-conv { color: var(--accent); background: var(--accent-soft); }
+
+  code {
+    font-family: var(--f-mono); font-size: 0.86em;
+    background: var(--sunken); padding: 0.08em 0.32em;
+  }
+
+  /* ── 게이트 표 ── */
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); }
+  table { border-collapse: collapse; width: 100%; min-width: 34rem; background: var(--raised); }
+  th, td { text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--rule); }
+  th {
+    font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ink-3); font-weight: 600; background: var(--sunken);
+  }
+  td { font-family: var(--f-mono); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+  td:first-child { font-family: var(--f-body); }
+  tbody tr:last-child td { border-bottom: none; }
+  .pass { color: var(--fixed); }
+
+  .note {
+    font-size: 0.86rem; color: var(--ink-2);
+    border-left: 2px solid var(--rule-hard); padding-left: 0.9rem;
+    max-width: 46rem;
+  }
+  footer {
+    border-top: 1px solid var(--rule); padding-top: 1.2rem;
+    font-family: var(--f-mono); font-size: 0.76rem; color: var(--ink-3);
+  }
+  @media (max-width: 34rem) {
+    .row { grid-template-columns: 1fr; }
+    .row > .badges { flex-direction: row; }
+    .chain li { grid-template-columns: 1fr; gap: 0.1rem; }
+    .chain .tag { text-align: left; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="eyebrow">simplify-full · 수렴 루프</div>
+    <h1>file-monitor 정리 보고서</h1>
+    <p class="dek">
+      3라운드 리뷰–수정–검증 루프. 렌즈는 재사용·품질·효율 셋. 각 라운드는 읽기 전용 에이전트가 찾고,
+      수정은 한 곳에서 적용하고, 프로젝트 게이트로 검증했다. 가장 값진 성과는 줄어든 코드가 아니라
+      <strong>라운드 1·2가 스스로 만든 회귀를 다음 라운드가 잡아냈다</strong>는 사실이다.
+    </p>
+    <div class="meta">
+      <span>2026-07-28</span>
+      <span>file_monitor.py</span>
+      <span>2,061 → 1,940줄</span>
+      <span>수렴: 최대 라운드 도달</span>
+    </div>
+  </header>
+
+  <dl class="metrics">
+    <div class="metric"><dt>라운드</dt><dd>3</dd></div>
+    <div class="metric m-fixed"><dt>적용</dt><dd>44</dd></div>
+    <div class="metric"><dt>기각·보류</dt><dd>5</dd></div>
+    <div class="metric m-regress"><dt>자체 회귀 검출</dt><dd>5</dd></div>
+    <div class="metric"><dt>테스트</dt><dd>1 → 5</dd></div>
+    <div class="metric"><dt>순감</dt><dd>−121<small> 줄</small></dd></div>
+  </dl>
+
+  <section>
+    <h2>이번 실행의 핵심</h2>
+    <div class="callout">
+      <h3>자체 회귀 사슬</h3>
+      <p>
+        정리 작업이 조용히 동작을 바꾸는 전형적인 방식이 그대로 재현됐고, 다음 라운드가 그걸 잡았다.
+        단일 패스였다면 다섯 건 모두 그대로 출고됐을 것이다.
+      </p>
+      <ul class="chain">
+        <li><span class="tag">R1 →</span><span><code>wait_for_stable_file</code> 통합이 변환 대기 예산을 3.0초 → 1.0초로 축소. HWPX 폴백도 소실 → 대용량 변환이 오탐 실패.</span></li>
+        <li><span class="tag">R2 잡음</span><span>총 대기 = 횟수 × 0.1초로 확정, 호출부에 <code>CONVERT_WAIT_RETRIES=30</code> 명시, 폴백을 함수 안으로 흡수.</span></li>
+        <li><span class="tag">R1 →</span><span><code>HWP_IDLE_TIMEOUT</code>을 큐에서 <em>꺼낸</em> 시점부터 계산 → 10초 넘는 변환마다 인스턴스 재기동. 세션 첫 리팩터의 목적 자체가 무효.</span></li>
+        <li><span class="tag">R2 잡음</span><span>유휴 기준점을 <em>작업 완료</em> 시점으로 이동. 변이 테스트로 검출 확인.</span></li>
+        <li><span class="tag">R2 →</span><span>큐 정상 종료를 락 안에서 정리하도록 바꾸면서 <code>finally</code>가 이중 실행 → <code>CoUninitialize</code> 2회, 후속 스레드가 만든 인스턴스를 죽이는 경합.</span></li>
+        <li><span class="tag">R3 잡음</span><span>지역 플래그 <code>handed_off</code>로 가드, <code>_cleanup_com</code> 멱등화, <code>Quit()</code>을 락 밖으로 (Tk 메인 스레드 정지 방지).</span></li>
+      </ul>
+    </div>
+
+    <p class="note">
+      회귀 셋 다 “같은 일을 하는 코드 두 벌을 하나로 합친다”에서 나왔다. 합쳐진 두 구현은 겉보기에 같았지만
+      대기 예산·기준 시점·정리 시점이 미묘하게 달랐다. 중복 제거는 <em>동작이 정말 같은지</em> 확인하기 전까지는
+      리팩터가 아니라 동작 변경이다.
+    </p>
+  </section>
+
+  <section>
+    <h2>라운드 1 — 구조 중복</h2>
+    <p>3개 렌즈가 40여 건을 보고, 수렴 항목(2개 이상 렌즈가 지적) 12건을 우선 처리했다.</p>
+    <div class="rows">
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-conv">수렴</span></div>
+        <div class="what">
+          <span class="loc">file_monitor.py — wait_for_stable_file / _wait_for_file_ready</span>
+          <span class="desc">파일 안정화 폴링이 두 벌. 알고리즘도 달랐다 (재시도 횟수 vs 벽시계 마감, stable_count 1회 vs 3회).</span>
+          <span class="fix"><code>stable_count</code>·<code>check_open</code> 인자를 받는 단일 함수로 통합, 39줄 삭제</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-conv">수렴</span></div>
+        <div class="what">
+          <span class="loc">PDF 출력 폴더 결정 — 3곳</span>
+          <span class="desc">같은 설정을 세 가지로 해석. 한 곳만 <code>os.path.exists</code>까지 확인해 폴더 부재 시 동작이 갈렸다.</span>
+          <span class="fix"><code>resolve_pdf_output_dir()</code> 하나로 통일, 폴더 생성은 <code>makedirs</code>에 위임</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-conv">수렴</span></div>
+        <div class="what">
+          <span class="loc">MonitorApp — 폴더 가드 3벌 / 모니터 생성 4벌</span>
+          <span class="desc">“폴더 확인 → 로그 → 설정창 → return” 5줄이 세 핸들러에 복붙.</span>
+          <span class="fix"><code>_ready_monitor()</code> / <code>_ensure_monitor()</code> 추출, 각 핸들러 5줄 → 2줄</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-conv">수렴</span></div>
+        <div class="what">
+          <span class="loc">FileMonitor.process_file — stats 증가 6곳</span>
+          <span class="desc"><code>_update_stats()</code> 메서드가 있는데도 <code>self.stats["success"] += 1</code>로 직접 변조.</span>
+          <span class="fix">6곳 모두 <code>_update_stats()</code> 경유로 통일</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-conv">수렴</span></div>
+        <div class="what">
+          <span class="loc">HWPXConverter.convert_hwp_to_hwpx</span>
+          <span class="desc"><code>log_callback</code> 파라미터를 받아놓고 본문에서 한 번도 쓰지 않음 — 실패 원인이 조용히 삼켜지는 구조를 시사.</span>
+          <span class="fix">파라미터·docstring 삭제, 호출부 정리</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">FileMonitorHandler.mark_processed</span>
+          <span class="desc">파일 1개당 <code>threading.Timer</code> = OS 스레드 1개를 30초간 점유. ‘1회 실행’으로 수백 개 처리 시 수백 스레드가 동시 생존.</span>
+          <span class="fix"><code>processed_files</code>를 만료 시각 dict으로. 스레드 0개, 표시할 때마다 만료 항목 청소</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">DateHeaderProcessor.rename_file_with_date</span>
+          <span class="desc">정상 상황을 에러 튜플로 반환해, 호출부가 <code>"이미 날짜 접두사가 있습니다" not in error</code>로 흐름을 제어. 문구 한 글자만 고쳐도 로그가 시끄러워진다.</span>
+          <span class="fix">“바꿀 것 없음”은 <code>(None, None)</code>. 문자열 매칭 제거</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">PDFConverterQueue — 큐 유휴 판정 도입</span>
+          <span class="desc"><code>QUEUE_GET_TIMEOUT</code> 1.1초 만에 큐가 비면 한컴을 종료 → 파일이 띄엄띄엄 들어오는 감시 경로에서 인스턴스 재사용이 무효화.</span>
+          <span class="fix"><code>HWP_IDLE_TIMEOUT</code>(10초) 분리 <span class="badge b-regress">R2에서 기준점 버그 발견</span></span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">기타 (일괄)</span>
+          <span class="desc"><code>LogQueue</code> 래퍼 → <code>collections.deque</code> · <code>DnDCTk</code> else 분기 → 한 줄 · <code>LOG_COLORS</code> 도입 · <code>browse_*</code> 3개 → <code>_browse_into()</code> · <code>ConfigManager.set</code> 삭제 · <code>TKDND_LIB_PATH</code> 상수화 · 중복 상수 병합 · WHAT 주석 6개 삭제</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>라운드 2 — 회귀 + 연기 항목</h2>
+    <p>라운드 1이 만든 회귀를 잡고, 큰 구조 변경으로 연기했던 두 건을 처리했다.</p>
+    <div class="rows">
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">PDFConverterQueue._process_queue — last_task_at</span>
+          <span class="desc">유휴 시간을 작업 <em>시작</em>부터 계산해, 10초 넘는 변환(=실제 한컴 변환 대부분)마다 인스턴스가 폐기됐다. 세션 첫 리팩터의 목적 자체가 무효였다.</span>
+          <span class="fix">기준점을 <code>task_done()</code> 직후로 이동. 변이 테스트로 검출 확인</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">wait_for_stable_file — 대기 예산</span>
+          <span class="desc">통합 과정에서 HWPX·PDF 결과 대기가 3.0초 → 1.0초로 축소. HWPX 쪽은 <code>or exists</code> 폴백도 없어 대용량 변환이 “실패”로 기록되고 원본 <code>.hwp</code>가 남았다.</span>
+          <span class="fix">OSError 분기 sleep 통일로 <code>대기 = 횟수 × 0.1초</code> 확정, <code>CONVERT_WAIT_RETRIES=30</code></span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">PDFConverterQueue.hwp_unavailable</span>
+          <span class="desc">라운드 1이 도입한 단락 플래그가 앱 수명 내내 리셋되지 않음. 한컴 업데이트 중 한 번 실패하면 재시작 전까지 모든 PDF 변환이 영구 비활성.</span>
+          <span class="fix"><code>_process_queue</code> 진입 시 초기화 — 배치 단위 포기</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">FileMonitorHandler._process_file</span>
+          <span class="desc">watchdog은 <code>dispatch_events</code>가 옵저버 락을 잡은 채 핸들러를 호출한다. 안정화 대기(최대 5초)를 여기서 하면 “중지”·“종료”가 그만큼 얼어붙는다. <em>watchdog 소스로 확인함.</em></span>
+          <span class="fix">대기를 워커 스레드로 이동, 핸들러는 즉시 반환</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-defer">R1 연기</span></div>
+        <div class="what">
+          <span class="loc">DateHeaderProcessor.shorten_date_prefix</span>
+          <span class="desc">거의 동일한 4개 분기, 그룹 인덱스 하드코딩. 테스트가 없어 라운드 1에서 연기했던 항목.</span>
+          <span class="fix"><code>DATE_PREFIX_RULES</code> 테이블 루프로 34줄 → 8줄. <strong>552개 케이스 출력 동일</strong>을 de-risk 스크립트로 사전 확인</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span><span class="badge b-defer">R1 연기</span></div>
+        <div class="what">
+          <span class="loc">MonitorApp.add_log</span>
+          <span class="desc">로그 1줄마다 config 조회 + open/append/close. 여러 워커 스레드가 락 없이 동시에 append.</span>
+          <span class="fix"><code>logging.FileHandler</code> + 전용 <code>file_logger</code>. 핸들 유지·스레드 안전 쓰기를 stdlib에 위임</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">FileMonitor.process_file — 접두사 가드</span>
+          <span class="desc">감시 경로는 <code>_should_process_file</code>이 이미 걸러, 이 가드는 ‘1회 실행’만 막고 있었다. 결과적으로 <code>250101_보고서.hwp</code>의 구분자 정규화가 영원히 실행되지 않았다.</span>
+          <span class="fix">가드 제거 — 문서화된 동작 복원. <em>동작 변경이므로 확인 필요</em></span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">기타 (일괄)</span>
+          <span class="desc"><code>convert_hwp_to_hwpx</code>가 경로 반환(호출부 재계산 제거) · <code>load_config</code> dict 언패킹 · <code>update_logs</code> 예약을 <code>finally</code>로(영구 정지 방지) + deque <code>maxlen</code> · <code>DnDCTk.__init__</code> 삭제(<code>DnDWrapper.__init__ is object.__init__</code> 검증) · <code>_rename_with_retry</code> 사전 프로브 삭제 · <code>_initialize_com</code> 중복 except 축약</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>라운드 3 — 라운드 2 검증</h2>
+    <p>변경 15건이 새 버그를 만들지 않았는지에 집중했다. 만들었다.</p>
+    <div class="rows">
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">PDFConverterQueue._process_queue — finally 이중 정리</span>
+          <span class="desc">정상 종료 시 락 안에서 정리하도록 바꿨는데 <code>finally</code>가 그대로 한 번 더 실행됐다. ① <code>CoUninitialize</code>가 한 번의 <code>CoInitialize</code>에 2회, ② 락 해제와 <code>finally</code> 사이에 후속 스레드가 만든 새 인스턴스를 <code>Quit()</code>으로 죽이는 경합.</span>
+          <span class="fix">지역 플래그 <code>handed_off</code>로 가드, <code>_cleanup_com</code>이 <code>com_initialized</code>를 내려 멱등화</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">_release_hwp가 self.lock 안에서 실행</span>
+          <span class="desc"><code>add_task</code>는 드롭·파일선택 경로에서 <strong>Tk 메인 스레드</strong>가 호출한다. 큐가 마침 유휴 종료 중이면 COM <code>Quit()</code> + 0.5초 동안 UI가 통째로 정지.</span>
+          <span class="fix">락 안에서는 인스턴스 <em>분리</em>만, 실제 <code>Quit()</code>은 락 밖(<code>_quit_hwp</code>)</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-regress">회귀</span><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">FileMonitorHandler — 스레드 무제한 생성</span>
+          <span class="desc">라운드 2가 대기를 워커로 옮기면서 사실상의 스로틀이 사라졌다. 폴더에 100개를 붙여넣으면 <code>HwpxConverter.exe</code> 100개가 동시에 뜬다.</span>
+          <span class="fix"><code>_slots</code> 세마포어로 동시 4건 제한. <code>ThreadPoolExecutor</code>는 비데몬 스레드라 종료 시 60초 변환을 기다리므로 배제</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-fixed">적용</span></div>
+        <div class="what">
+          <span class="loc">정리 항목</span>
+          <span class="desc">폴백 <code>or os.path.exists</code>를 함수 안으로 흡수(호출부 3곳 정리) · <code>convert_hwp_to_hwpx</code> docstring이 반환값과 불일치 · 프로브 삭제로 도달 불가해진 <code>return</code> · 미사용 상수 <code>FILE_ACCESS_WAIT</code> · <code>add_log</code>의 닫힌 핸들러 경합</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>검증</h2>
+    <p>
+      프로젝트에 빌드·타입체크 게이트가 없어 실제 게이트는 컴파일·import·테스트 셋이다.
+      UI와 한컴 COM은 Windows 없이 검증할 수 없다 — 이 한계는 아래에 그대로 남긴다.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>게이트</th><th>R1</th><th>R2</th><th>R3</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>py_compile</td><td class="pass">통과</td><td class="pass">통과</td><td class="pass">통과</td></tr>
+          <tr><td>모듈 import (헤드리스)</td><td class="pass">통과</td><td class="pass">통과</td><td class="pass">통과</td></tr>
+          <tr><td>test_pdf_queue.py</td><td class="pass">2/2</td><td class="pass">5/5</td><td class="pass">5/5 ×5회</td></tr>
+          <tr><td>날짜 로직 등가성 (552 케이스)</td><td>—</td><td class="pass">동일</td><td class="pass">동일</td></tr>
+          <tr><td>변이 테스트 (버그 주입 검출)</td><td>—</td><td class="pass">2/2 검출</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">
+      테스트는 2개 → 5개. 라운드 1의 버그가 통과한 이유가 커버리지 부재였으므로,
+      새 테스트가 실제로 버그를 잡는지 <strong>버그를 되돌린 사본에서 실행해</strong> 확인했다.
+      첫 시도에서는 유휴 테스트가 변이를 놓쳤고 (두 번째 작업이 너무 빨리 도착해 <code>queue.Empty</code> 경로를 타지 않음),
+      간격을 조정해 검출되도록 고쳤다.
+    </p>
+  </section>
+
+  <section>
+    <h2>적용하지 않은 것</h2>
+    <div class="rows">
+
+      <div class="row">
+        <div class="badges"><span class="badge b-skip">기각</span></div>
+        <div class="what">
+          <span class="loc">parse_dnd_files → tk.splitlist()</span>
+          <span class="desc">두 라운드에서 반복 제기됨. Tcl 리스트 파서를 손으로 짠 것은 맞지만, <code>splitlist</code>는 Windows 경로 백슬래시를 이스케이프로 해석한다.</span>
+          <span class="fix">반례 확인: <code>C:\y.hwp</code> → <code>C:y.hwp</code>. 손으로 짠 쪽이 옳다</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-skip">기각</span></div>
+        <div class="what">
+          <span class="loc">_log 메서드 2벌 통합</span>
+          <span class="desc">두 클래스에 3줄짜리 동일 메서드.</span>
+          <span class="fix">6줄 줄이려고 호출부 40여 곳을 바꿔야 함 — 순가치 음수</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-skip">기각</span></div>
+        <div class="what">
+          <span class="loc">_ready_monitor 순수 함수화</span>
+          <span class="desc">폴더 반환과 모니터 생성이 한 함수에 섞여 있다는 지적.</span>
+          <span class="fix">이중 호출은 멱등이라 무해하고, 분리하면 호출부 3곳이 각각 늘어난다</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">연기</span></div>
+        <div class="what">
+          <span class="loc">file_monitor.spec 삭제 (−130줄)</span>
+          <span class="desc">PyInstaller 빌드 경로. Nuitka로 전환했으나 아직 Windows에서 빌드해보지 못했다.</span>
+          <span class="fix">Nuitka 빌드 성공 확인 후 삭제. 지금 자르면 폴백 없이 빌드 실패를 맞는다</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">연기</span></div>
+        <div class="what">
+          <span class="loc">_ensure_tkdnd_loaded 폴백 방법 2·3 (−25줄)</span>
+          <span class="desc">하드코딩된 <code>libtkdnd2.9.4.dll</code> 경로 포함. 더 나아가 <code>TkinterDnD._require()</code> 한 줄로 대체 가능한지도 함께 확인할 것.</span>
+          <span class="fix">동일 사유 — Windows 실행 확인 후</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>남은 확인 사항</h2>
+    <p>Windows에서 첫 실행 시 확인해야 할 항목. 모두 이 환경에서 검증 불가능한 것들이다.</p>
+    <div class="rows">
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">확인</span></div>
+        <div class="what">
+          <span class="desc"><code>hwp.Clear(1)</code>이 pyhwpx 1.6.6에 노출되는지. 실패 시 <code>XHwpDocuments.Close(False)</code>로 폴백하지만, 둘 다 실패하면 문서가 누적된다.</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">확인</span></div>
+        <div class="what">
+          <span class="desc">Nuitka가 pyhwpx·pywin32를 제대로 묶는지. <code>--standalone</code> 폴더 빌드로 먼저 확인 후 <code>--onefile</code>을 붙이는 편이 빠르다.</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">확인</span></div>
+        <div class="what">
+          <span class="desc">‘1회 실행’이 기존 접두사 파일(<code>250101_보고서.hwp</code>)을 정규화하는 동작 — 의도한 것이 맞는지. 이번에 가드를 제거해 복원된 동작이다.</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="badges"><span class="badge b-defer">확인</span></div>
+        <div class="what">
+          <span class="desc"><code>MAX_CONCURRENT_FILES = 4</code>가 적정한지. 한컴·HwpxConverter가 동시 실행에 얼마나 견디는지는 실측이 필요하다.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    3라운드 · 읽기 전용 리뷰 에이전트 9회 · 게이트 통과 후 라운드 진행 · 수렴 사유: 최대 라운드 도달 (연기 2건은 Windows 빌드 대기)
+  </footer>
+
+</div>
