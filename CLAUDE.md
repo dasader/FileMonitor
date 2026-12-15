@@ -38,7 +38,7 @@ UI·COM·HWPX 변환은 여전히 앱 직접 실행으로만 검증 가능.
 ## 실행 환경 제약 (중요)
 
 - **Windows 전용.** `pywin32`(COM), 한컴오피스 설치, Hancom PDF 프린터에 의존. 다른 OS에선 PDF/HWPX 변환 동작 안 함.
-- **Python 3.10–3.12 권장.** `tkinterdnd2` 호환성 때문에 3.12 초과 주의.
+- **Python 3.11–3.12 권장.** Pillow 13이 3.11 이상을 요구하고, `tkinterdnd2` 호환성 때문에 3.12 초과 주의.
 - PDF 변환은 한컴오피스가 설치돼 있어야 동작. HWPX 변환은 `HwpxConverter.exe`(기본 `C:\Program Files (x86)\Hnc\HwpxConverter\HwpxConverter.exe`) 필요.
 
 ## 아키텍처 (단일 파일 내 클래스)

@@ -11,7 +11,7 @@ watchdog==6.0.0
 pystray==0.19.5
 
 # 이미지 처리
-pillow==12.0.0
+pillow==13.0.0
 
 # HWP 파일 처리
 pyhwpx==1.6.6
