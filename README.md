@@ -27,7 +27,7 @@ Windows용 **파일 모니터링 및 한글(HWP/HWPX) 자동화 도구**입니�
 ## 요구 사항
 
 - **Windows** (한컴오피스 COM 연동 사용)
-- **Python 3.10+** (권장: 3.12 이하 — tkinterdnd2 호환성)
+- **Python 3.11+** (Pillow 13 요구, 권장: 3.12 이하 — tkinterdnd2 호환성)
 - **한컴오피스** 설치 (PDF 변환용, Hancom PDF 프린터 포함)
 - **HwpxConverter** (HWP→HWPX 변환 시):  
   기본 경로 `C:\Program Files (x86)\Hnc\HwpxConverter\HwpxConverter.exe`  
